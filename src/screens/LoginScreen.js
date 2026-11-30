@@ -24,7 +24,7 @@ import { userMessage } from '../utils/userMessages';
  * Two steps live in this one screen because RootNavigator mounts a single
  * "Login" screen while logged out.
  *
- *   POST /auth/employee/mpin-login { mobile, mpin } — server enforces
+ *   POST /auth/security/employee/login { mobile, mpin, deviceId, ... } — server enforces
  *   account/shop status and a 5-try / 15-minute lockout.
  */
 
@@ -38,7 +38,12 @@ function mpinErrorText(e) {
   if (/disabled|inactive/i.test(m)) return m;
   const left = m.match(/WRONG_PIN:(\d+)/);
   if (left) return `Incorrect MPIN. ${left[1]} attempt${left[1] === '1' ? '' : 's'} left.`;
-  if (/PIN_LOCKED/.test(m)) return 'Too many wrong attempts. Try again after 15 minutes.';
+  if (/PIN_LOCKED/.test(m)) {
+    // Server: "PIN_LOCKED until <ISO instant>" while locked; bare "PIN_LOCKED" on the 5th miss (15 min).
+    const until = Date.parse((m.match(/until\s+(\S+)/) || [])[1] || '');
+    const mins = Number.isFinite(until) ? Math.max(1, Math.ceil((until - Date.now()) / 60000)) : 15;
+    return `Too many wrong attempts. Try again after ${mins} minute${mins === 1 ? '' : 's'}.`;
+  }
   if (/MPIN_NOT_SET/.test(m)) return 'MPIN not set. Ask your shop owner to set your Login MPIN.';
   if (/inactive/i.test(m)) return m;
   if (e?.status === 400 || e?.status === 401) return 'Invalid mobile number or MPIN.';
