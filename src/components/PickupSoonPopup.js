@@ -21,7 +21,7 @@ import { notify } from './confirm';
 import { Text } from './Typography';
 import { selectTechnicianId } from '../store/authSlice';
 import { onPickupReminderTap, registerForPush, syncPickupReminders } from '../utils/checkoutAlarm';
-import { DECLINE_REASONS, bucketOf, deviceLabel, slotLabel, slotStartAt, stepIndex, trackingId } from '../utils/pickups';
+import { DECLINE_REASONS, acceptOpensAt, bucketOf, deviceLabel, slotLabel, slotStartAt, stepIndex, trackingId } from '../utils/pickups';
 import { rf, rs } from '../utils/responsive';
 
 // react-native-maps (bundled in Expo Go and dev / release builds); null if the native side is missing.
@@ -218,7 +218,7 @@ export default function PickupSoonPopup({ pickups, navigation, onChanged }) {
               <BellRing size={rs(24)} color={TEAL} />
             </View>
             <View style={{ flex: 1, marginLeft: rs(12), marginRight: rs(24) }}>
-              <Text style={{ fontSize: rf(17), fontWeight: '800', color: '#111111' }}>{kind === 'NEW' ? `New ${b._rd || b._buy ? 'delivery' : 'pickup'} assigned` : `Pickup in ${LEAD_MIN} minutes`}</Text>
+              <Text style={{ fontSize: rf(17), fontWeight: '800', color: '#111111' }}>{kind === 'NEW' ? `New ${b._rd || b._buy ? 'delivery' : 'pickup'} assigned` : `${typeOf(b)} in ${LEAD_MIN} minutes`}</Text>
               {kind === 'NEW' ? (
                 <Text style={{ fontSize: rf(12.5), color: '#6B7280', marginTop: 1 }}>
                   {started ? 'Slot already started · ' : `${dayLabel}, ${clock(at)} · `}<Text style={{ fontWeight: '800', color: TEAL }}>Accept or reject</Text>
@@ -271,7 +271,14 @@ export default function PickupSoonPopup({ pickups, navigation, onChanged }) {
             ) : stage.pending ? (
               <>
                 <Btn label="Reject" icon={X} color="#F32C26" outline disabled={!!busy} onPress={() => setDeclining(true)} />
-                <Btn label="Accept" icon={Check} loading={busy === 'accept'} disabled={!!busy} onPress={() => act('accept')} wide />
+                {(() => {
+                  // The 10-minute reminder never unlocks acceptance early: scheduled pickups accept from
+                  // 5 minutes before the slot (same rule as the server).
+                  const opens = !b._rd && !b._buy ? acceptOpensAt(b) : null;
+                  const early = !!opens && now < opens.getTime();
+                  const mins = early ? Math.ceil((opens.getTime() - now) / 60000) : 0;
+                  return <Btn label={early ? `Accept in ${mins} min` : 'Accept'} icon={Check} loading={busy === 'accept'} disabled={!!busy || early} onPress={() => act('accept')} wide />;
+                })()}
               </>
             ) : (
               <>

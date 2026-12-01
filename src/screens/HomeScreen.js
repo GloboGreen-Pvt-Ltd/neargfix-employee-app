@@ -1128,7 +1128,7 @@ export default function HomeScreen({ navigation }) {
         accentSoft={C.greenTint}
       />
       <CheckoutReminder onDuty={hasCheckedIn && !hasCheckedOut} />
-      {isPickupPerson || (repairDeliveries || []).length ? (
+      {isPickupPerson || (repairDeliveries || []).length || (buyOrders || []).length ? (
         <PickupSoonPopup
           pickups={pickups == null && repairDeliveries == null ? null
             : [...(pickups || []), ...(repairDeliveries || []).map((d) => ({ ...d, _rd: true })), ...(buyOrders || []).map((o) => ({ ...o, _buy: true }))]}
