@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ScrollView } from 'react-native';
 import { getFunctionalIssues } from '../../api/master';
 import { SellCta, SellLoader, SellPage, PrefillNote } from './sellKit';
-import { FALLBACK_ISSUES, FunctionalIssuesSection, compareMaps, hasConditionData, issueNameMap, normalizeCondition, seedIssues, toSubmission } from '../../components/deviceCondition';
+import { FALLBACK_ISSUES, FunctionalIssuesSection, categoryKey, compareMaps, hasConditionData, issueNameMap, normalizeCondition, issuesFor, seedIssues, toSubmission } from '../../components/deviceCondition';
 
 // Functional issues — the customer app's list and pictures (shared
 // components/deviceCondition), multi-select, pre-selected from the customer's
@@ -19,7 +19,7 @@ export default function SellInspectFunctionalScreen({ navigation, route }) {
     let alive = true;
     (async () => {
       const list = await getFunctionalIssues(params.device?.categoryId).catch(() => []);
-      const all = list.length ? list : FALLBACK_ISSUES.map((n, i) => ({ id: `f${i}`, name: n }));
+      const all = issuesFor(list, categoryKey(params.device, params), FALLBACK_ISSUES); // same per-category list as the customer
       if (!alive) return;
       setIssues(all);
       const cust = normalizeCondition(params.editHints, issueNameMap(all));

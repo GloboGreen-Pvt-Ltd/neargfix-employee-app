@@ -293,7 +293,7 @@ export default function SellInspectionScreen({ navigation, route }) {
                 selected={selectedMap}
                 device={{ categoryName: shape }}
                 compare={cmp.conditions}
-                onPick={(g, o) => setPicks((x) => ({ ...x, [g.id]: o.id }))}
+                onPick={(g, o) => setPicks((x) => { const n = { ...x }; if (o) n[g.id] = o.id; else delete n[g.id]; return n; })}
               />
               <FunctionalIssuesSection issues={issues} picked={issueIds} compare={cmp.issues}
                 onToggle={(iid) => setIssueIds((x) => (x.includes(iid) ? x.filter((y) => y !== iid) : [...x, iid]))} />

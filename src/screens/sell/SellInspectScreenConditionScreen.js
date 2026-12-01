@@ -3,7 +3,7 @@ import { ScrollView } from 'react-native';
 import { getConditionGroups, getConditionOptions } from '../../api/master';
 import { SellCta, SellLoader, SellPage, PrefillNote } from './sellKit';
 import {
-  ConditionGroupsSection, FALLBACK_GROUPS, compareMaps, normalizeCondition, seedConditions, sortGroups, toSubmission,
+  ConditionGroupsSection, FALLBACK_GROUPS, applyPick, compareMaps, normalizeCondition, seedConditions, sortGroups, toSubmission,
 } from '../../components/deviceCondition';
 
 // Screen and body condition — the customer app's condition groups / options and
@@ -54,7 +54,7 @@ export default function SellInspectScreenConditionScreen({ navigation, route }) 
             selected={selected}
             device={params.device}
             compare={cmp.conditions}
-            onPick={(g, o) => setSelected((s) => ({ ...s, [g.id]: { id: o.id, optionId: o.optionId, label: o.label, groupCode: g.code, groupName: g.name } }))}
+            onPick={(g, o) => setSelected((s) => applyPick(s, g, o))}
           />
         </ScrollView>
       )}
