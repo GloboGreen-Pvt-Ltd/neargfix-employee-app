@@ -11,7 +11,7 @@ import { getConditionGroups, getConditionOptions, getFunctionalIssues, getScreen
 import { getSellEvaluation, saveSellInspection } from '../../api/pickups';
 import {
   ConditionGroupsSection, DeviceConditionSummary, DifferencesCard, FALLBACK_QUESTIONS, FunctionalIssuesSection, ScreeningSection,
-  compareMaps, groupOpts, hasConditionData, issueNameMap, normalizeCondition, optionIdOf,
+  compareMaps, deviceInfoRows, groupOpts, hasConditionData, issueNameMap, normalizeCondition, optionIdOf,
 } from '../../components/deviceCondition';
 import { uploadMedia } from '../../api/media';
 import { rf } from '../../utils/responsive';
@@ -351,7 +351,7 @@ export default function SellInspectionScreen({ navigation, route }) {
 
           {step === 3 ? (
             <>
-              <DeviceConditionSummary data={verified} compareTo={customer} device={{ categoryName: shape }} />
+              <DeviceConditionSummary data={verified} compareTo={customer} device={{ categoryName: shape }} deviceInfo={deviceInfoRows(booking)} />
               {customer ? <DifferencesCard customer={customer} verified={verified} /> : null}
               <SellCard title={`Photos (${uploaded.length})`}>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
