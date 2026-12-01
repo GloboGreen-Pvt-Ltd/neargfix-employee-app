@@ -18,6 +18,7 @@ import { syncPickupReminders } from '../utils/checkoutAlarm';
 import {
   PICKUP_STEPS, awaitingAccept, bucketOf, bySchedule, cancelInfo, customerPhone, dayKey, deviceLabel, isActive, isPastPickup, isReassigned, issueLabel,
   nextStepFor, overlapsFor, pickupDay, serverAcceptance, slotLabel, slotStartAt, statusMeta, stepIndex, tabBucketOf, todayKey, trackingId,
+  acceptOpensAt,
 } from '../utils/pickups';
 import { userMessage } from '../utils/userMessages';
 import { notify } from '../components/confirm';
@@ -135,6 +136,9 @@ export default function PickupAssignScreen({ navigation, route }) {
   }, [load]));
 
   const { advance, busyId } = usePickupAdvance({ navigation, onDone: load });
+  // Scheduled pickups: Accept unlocks 5 minutes before the slot (server-enforced too); re-check every 20 s.
+  const [nowTs, setNowTs] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNowTs(Date.now()), 20000); return () => clearInterval(t); }, []);
 
   const today = todayKey();
   // Every assigned pickup (no month filter, same as My Jobs); the rail tiles
@@ -250,15 +254,23 @@ export default function PickupAssignScreen({ navigation, route }) {
                 <View style={styles.rejectDot}><X size={rs(10)} color="#FFFFFF" strokeWidth={3} /></View>
                 <Text style={styles.rejectText} numberOfLines={1}>Reject</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.acceptBtn} onPress={() => advance(b)} disabled={busy}
-                activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Accept pickup">
-                {busy ? <ActivityIndicator color="#FFFFFF" size="small" /> : (
-                  <>
-                    <View style={styles.acceptDot}><Check size={rs(10)} color="#035C6C" strokeWidth={3} /></View>
-                    <Text style={styles.acceptText} numberOfLines={1}>Accept</Text>
-                  </>
-                )}
-              </TouchableOpacity>
+              {(() => {
+                const opens = acceptOpensAt(b);
+                const early = !!opens && nowTs < opens.getTime();
+                const mins = early ? Math.ceil((opens.getTime() - nowTs) / 60000) : 0;
+                const at = early ? opens.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }) : '';
+                return (
+                  <TouchableOpacity style={[styles.acceptBtn, early ? { opacity: 0.5 } : null]} onPress={() => advance(b)} disabled={busy || early}
+                    activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={early ? `Accept opens at ${at}` : 'Accept pickup'} accessibilityState={{ disabled: busy || early }}>
+                    {busy ? <ActivityIndicator color="#FFFFFF" size="small" /> : (
+                      <>
+                        <View style={styles.acceptDot}><Check size={rs(10)} color="#035C6C" strokeWidth={3} /></View>
+                        <Text style={styles.acceptText} numberOfLines={1} adjustsFontSizeToFit>{early ? (mins > 60 ? `Accept at ${at}` : `Accept in ${mins} min`) : 'Accept'}</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                );
+              })()}
             </View>
           ) : null}
           onPress={acceptFirst}

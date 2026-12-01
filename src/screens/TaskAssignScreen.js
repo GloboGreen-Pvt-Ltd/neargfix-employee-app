@@ -319,7 +319,7 @@ export default function TaskAssignScreen({ navigation }) {
   // toast follows only the API's answer to the accept call itself.
   const handleAccept = (ticketId) => {
     if (actingOn) return;
-    setAcceptFor(ticketId); confirmAccept(ticketId);
+    setAcceptFor(ticketId); // the dialog is the single confirmation
   };
   const confirmAccept = async (id) => {
     const ticketId = (id && typeof id !== 'object') ? id : acceptFor;
@@ -342,6 +342,8 @@ export default function TaskAssignScreen({ navigation }) {
     setActingOn(null);
     notify('Job accepted', '', { type: 'success' });
     load(true);
+    // Straight into the working job.
+    navigation.navigate('TechnicianTicketDetail', { ticketId });
   };
 
   // Reject cancels the ticket via the existing status endpoint.
@@ -475,9 +477,9 @@ export default function TaskAssignScreen({ navigation }) {
         onReject={() => reviewTicket && handleReject(reviewTicket.id)}
       >
         {/* Inside the sheet's Modal: iOS can't stack a sibling Modal on it. */}
-        <AcceptJobDialog inline visible={false} busy={!!actingOn} onCancel={() => setAcceptFor(null)} onConfirm={confirmAccept} />
+        <AcceptJobDialog inline visible={!!acceptFor && !!reviewTicket} busy={!!actingOn} onCancel={() => setAcceptFor(null)} onConfirm={confirmAccept} />
       </ReviewSheet>
-      <AcceptJobDialog visible={false} busy={!!actingOn} onCancel={() => setAcceptFor(null)} onConfirm={confirmAccept} />
+      <AcceptJobDialog visible={!!acceptFor && !reviewTicket} busy={!!actingOn} onCancel={() => setAcceptFor(null)} onConfirm={confirmAccept} />
 
       <Modal visible={!!info} transparent animationType="fade" onRequestClose={() => setInfo(null)}>
         <Pressable style={styles.backdropCenter} onPress={() => setInfo(null)}>

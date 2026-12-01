@@ -506,7 +506,7 @@ export default function JobReportScreen({ navigation, route }) {
   // Accept (POST /tickets/{id}/accept) → straight into Job Details; the list
   // re-reads so the job moves to Working. The toast follows the API's answer.
   const askAccept = (t) => {
-    if (!actingRef.current) { setAcceptFor(t.id); confirmAccept(t.id); }
+    if (!actingRef.current) setAcceptFor(t.id); // the dialog is the single confirmation
   };
   const confirmAccept = async (id) => {
     const ticketId = (id && typeof id !== 'object') ? id : acceptFor;
@@ -657,7 +657,7 @@ export default function JobReportScreen({ navigation, route }) {
           )}
         </ScrollView>
       </View>
-      <AcceptJobDialog visible={false} busy={!!actingOn} onCancel={() => setAcceptFor(null)} onConfirm={confirmAccept} />
+      <AcceptJobDialog visible={!!acceptFor} busy={!!actingOn} onCancel={() => setAcceptFor(null)} onConfirm={confirmAccept} />
     </SafeAreaView>
   );
 }
