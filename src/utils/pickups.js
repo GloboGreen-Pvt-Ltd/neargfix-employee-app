@@ -54,6 +54,10 @@ export function nextStepFor(b) {
  *  pickup resumes where it stopped. */
 export function sellStageFor(b) {
   const rev = up(b?.revision?.status);
+  // Doorstep pages only while the pickup is under way; collected / handed over / cancelled /
+  // unknown → the pickup's own details page (safe, refreshable), never a doorstep step.
+  const st = up(b?.status);
+  if (st && st !== 'PICKUP_ON_THE_WAY' && st !== 'OUT_FOR_PICKUP') return { route: 'PickupDetails', label: 'View Pickup' };
   if (!b?.otpVerifiedAt) return { route: 'SellVerifyOtp', label: 'Verify Customer' };
   if (!b.inspectedAt) return { route: 'SellCompare', label: 'Compare & Inspect' };
   if (b.payment) return { route: 'SellPayment', label: 'Complete Pickup' };
