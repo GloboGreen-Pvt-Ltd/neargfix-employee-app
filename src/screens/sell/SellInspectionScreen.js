@@ -3,17 +3,20 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import {
-  BatteryFull, BatteryLow, BatteryMedium, Check, Laptop, Tablet, Watch, ChevronDown, ChevronUp, Hand, Images, LayoutGrid, Plus, Smartphone, TriangleAlert, X,
+  Check, Images, Plus, X,
 } from 'lucide-react-native';
 import { Text, TextInput } from '../../components/Typography';
 import { notify } from '../../components/confirm';
-import { getConditionGroups, getConditionOptions, getFunctionalIssues, listDeviceCategories } from '../../api/master';
-import { saveSellInspection } from '../../api/pickups';
+import { getConditionGroups, getConditionOptions, getFunctionalIssues, getScreeningQuestions, listDeviceCategories } from '../../api/master';
+import { getSellEvaluation, saveSellInspection } from '../../api/pickups';
+import {
+  ConditionGroupsSection, DeviceConditionSummary, DifferencesCard, FALLBACK_QUESTIONS, FunctionalIssuesSection, ScreeningSection,
+  compareMaps, groupOpts, hasConditionData, issueNameMap, normalizeCondition, optionIdOf,
+} from '../../components/deviceCondition';
 import { uploadMedia } from '../../api/media';
 import { rf } from '../../utils/responsive';
 import { SC, SK, SellCard, SellCta, SellLoader, SellPage, goToSellStage, isGone, sellError, useSellPickup } from './sellKit';
-import { getFunctionalIssueIcon } from './functionalIssueIcons';
-import ConditionArt, { conditionArtFor, deviceShapeOf } from './conditionArt';
+import { deviceShapeOf } from './conditionArt';
 
 // Device inspection after Compare Details, in three steps on one page:
 // 1 Inspection — one pick per condition group (Screen / Display, Touch Glass,
@@ -36,61 +39,11 @@ const MAX_PHOTOS = 8;
 
 const isBattery = (g) => /battery|power/i.test(`${g.name} ${g.code}`);
 const isClean = (label) => /^(no\b|good|working properly|flawless)|no (damage|defect|spot)/i.test(String(label || '').trim());
-const DEVICE_ICON = { laptop: Laptop, tablet: Tablet, watch: Watch, phone: Smartphone };
-const groupIcon = (g, shape) => (isBattery(g) ? BatteryMedium : /touch|glass/i.test(`${g.name} ${g.code}`) ? Hand : DEVICE_ICON[shape] || Smartphone);
 const luhn = (d) => [...d].reverse().reduce((sum, ch, i) => {
   let n = Number(ch);
   if (i % 2) { n *= 2; if (n > 9) n -= 9; }
   return sum + n;
 }, 0) % 10 === 0;
-
-function OptionArt({ group, label, on, shape }) {
-  const color = on ? SK.teal : SK.navy;
-  if (isBattery(group)) {
-    const l = String(label).toLowerCase();
-    if (/dead|power issue/.test(l)) return <BatteryLow size={28} color={SC.red} strokeWidth={1.7} />;
-    if (/weak|drain/.test(l)) return <BatteryMedium size={28} color={SK.amber} strokeWidth={1.7} />;
-    return <BatteryFull size={28} color={SC.green} strokeWidth={1.7} />;
-  }
-  // Same condition pictures as the Partner app (no spot, minor spots, scratches, cracks…).
-  return <ConditionArt kind={conditionArtFor(label)} size={40} shape={shape} />;
-}
-
-function Tick() {
-  return (
-    <View style={{ position: 'absolute', top: 5, right: 5, height: 18, width: 18, borderRadius: 9, backgroundColor: SC.green, alignItems: 'center', justifyContent: 'center' }}>
-      <Check size={11} color="#FFFFFF" strokeWidth={3} />
-    </View>
-  );
-}
-
-function Tile({ on, onPress, label, role, children }) {
-  return (
-    <View style={{ width: '33.333%', padding: 4 }}>
-      <Pressable onPress={onPress} accessibilityRole={role} accessibilityState={{ checked: on }} accessibilityLabel={label}
-        style={{ minHeight: 88, borderRadius: 12, padding: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? SC.greenSoft : '#FFFFFF', borderWidth: on ? 2 : 1, borderColor: on ? SC.green : SK.line }}>
-        {on ? <Tick /> : null}
-        {children}
-        <Text numberOfLines={3} style={{ fontSize: rf(11.5), fontWeight: on ? '800' : '600', color: SK.ink, textAlign: 'center', marginTop: 6 }}>{label}</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-function Section({ title, Icon, open, onToggle, children }) {
-  const Chevron = open ? ChevronUp : ChevronDown;
-  return (
-    <SellCard style={{ padding: 0, overflow: 'hidden' }}>
-      <Pressable onPress={onToggle} accessibilityRole="button" accessibilityState={{ expanded: open }}
-        style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, backgroundColor: SK.tealSoft }}>
-        <Icon size={20} color={SK.teal} />
-        <Text style={{ flex: 1, marginLeft: 10, fontSize: rf(14.5), fontWeight: '800', color: SK.ink }}>{title}</Text>
-        <Chevron size={20} color={SK.ink} />
-      </Pressable>
-      {open ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', padding: 8 }}>{children}</View> : null}
-    </SellCard>
-  );
-}
 
 function Stepper({ step, onStep }) {
   return (
@@ -123,7 +76,9 @@ export default function SellInspectionScreen({ navigation, route }) {
   const [issues, setIssues] = useState([]); // [{ id, code, name }]
   const [picks, setPicks] = useState({}); // groupId -> optionId
   const [issueIds, setIssueIds] = useState([]);
-  const [closed, setClosed] = useState({});
+  const [questions, setQuestions] = useState([]);
+  const [answers, setAnswers] = useState({}); // questionId -> answer
+  const [customer, setCustomer] = useState(null); // the customer's submission (normalised) — never overwritten
   const [imei, setImei] = useState('');
   const [photos, setPhotos] = useState([]); // { key, uri, url, busy, failed }
   const [saving, setSaving] = useState(false);
@@ -162,12 +117,18 @@ export default function SellInspectionScreen({ navigation, route }) {
         if (opts.length && !dup) out.push({ id: g.id, code: g.code || g.id, name: g.name, opts });
       }
       if (!out.some(isBattery)) out.push({ ...BATTERY_GROUP, opts: BATTERY_GROUP.options.map((o, i) => ({ id: `${BATTERY_GROUP.id}-${i}`, label: o })) });
+      const ev = await getSellEvaluation(id).catch(() => null);
+      const flow = String(ev?.workingCondition || booking?.workingCondition || '').toUpperCase() === 'DEAD' ? 'DEAD' : 'WORKING';
+      const qs = await getScreeningQuestions(flow, cat).catch(() => []);
       const allFi = await getFunctionalIssues(cat).catch(() => []);
       // Only this category's issues (in case the server ignores the filter), each name once.
       const seenFi = new Set();
       const fi = allFi.filter((it) => !cat || !it.deviceCategoryId || String(it.deviceCategoryId) === String(cat))
         .filter((it) => { const k = String(it.name || '').trim().toLowerCase(); return k && !seenFi.has(k) && seenFi.add(k); });
       if (!alive) return;
+      setQuestions(qs.length ? qs : FALLBACK_QUESTIONS[flow]);
+      const cust = normalizeCondition(ev, issueNameMap(fi.length ? fi : []));
+      setCustomer(hasConditionData(cust) ? cust : null);
       setGroups(out);
       setIssues(fi.length ? fi : FALLBACK_ISSUES.map((n, i) => ({ id: `f${i}`, name: n })));
     })();
@@ -182,6 +143,7 @@ export default function SellInspectionScreen({ navigation, route }) {
       const d = JSON.parse(raw);
       if (d.picks) setPicks(d.picks);
       if (Array.isArray(d.issueIds)) setIssueIds(d.issueIds);
+      if (d.answers) setAnswers(d.answers);
       if (d.imei != null) setImei(d.imei);
       if (d.step) setStep(d.step);
       if (Array.isArray(d.photos)) {
@@ -195,17 +157,19 @@ export default function SellInspectionScreen({ navigation, route }) {
   useEffect(() => {
     if (!restored.current) return;
     const t = setTimeout(() => {
-      const draft = { step, picks, issueIds, imei, photos: photos.filter((x) => x.url).map((x) => ({ uri: x.uri, url: x.url })) };
+      const draft = { step, picks, issueIds, answers, imei, photos: photos.filter((x) => x.url).map((x) => ({ uri: x.uri, url: x.url })) };
       AsyncStorage.setItem(draftKey, JSON.stringify(draft)).catch(() => {});
     }, 400);
     return () => clearTimeout(t);
-  }, [draftKey, step, picks, issueIds, imei, photos]);
+  }, [draftKey, step, picks, issueIds, answers, imei, photos]);
 
   const uploaded = photos.filter((x) => x.url);
   const imeiOk = imei === '' || (/^\d{15}$/.test(imei) && luhn(imei));
   // A pick counts only if its option still exists (a stale draft / reloaded master data can leave dead ids).
-  const chosen = (g) => g.opts.find((o) => o.id === picks[g.id]);
-  const inspected = !!groups && groups.every((g) => chosen(g));
+  const optsMap = Object.fromEntries((groups || []).map((g) => [g.id, g.opts]));
+  const chosen = (g) => groupOpts(g, optsMap).find((o) => o.id === picks[g.id]);
+  const answered = questions.every((q) => answers[q.id]);
+  const inspected = !!groups && groups.every((g) => chosen(g)) && answered;
   const photosReady = uploaded.length >= MIN_PHOTOS && !photos.some((x) => x.busy) && imeiOk;
   const pickedIssues = issues.filter((it) => issueIds.includes(it.id));
 
@@ -251,7 +215,7 @@ export default function SellInspectionScreen({ navigation, route }) {
   const save = async () => {
     if (lock.current) return;
     if (!inspected) {
-      const left = (groups || []).filter((g) => !chosen(g)).map((g) => g.name);
+      const left = [...(answered ? [] : ['Screening Questions']), ...(groups || []).filter((g) => !chosen(g)).map((g) => g.name)];
       notify('Inspection incomplete', `Select: ${left.join(', ') || 'device condition'}`, { type: 'error' });
       setStep(1);
       return;
@@ -279,7 +243,8 @@ export default function SellInspectionScreen({ navigation, route }) {
         condition: p.condition || null,
         issues: p.issue || null,
         checks,
-        conditions: groups.map((g) => ({ groupCode: g.code, groupName: g.name, optionId: chosen(g).id, optionLabel: chosen(g).label })),
+        screeningAnswers: questions.filter((q) => answers[q.id]).map((q) => ({ questionId: q.id, question: q.question, answer: answers[q.id] })),
+        conditions: groups.map((g) => ({ groupCode: g.code, groupName: g.name, optionId: optionIdOf(chosen(g)), optionLabel: chosen(g).label })),
         functionalIssues: pickedIssues.map((it) => ({ issueId: it.id, issueCode: it.code || null, name: it.name })),
         imei: imei || null,
         photos: uploaded.map((x) => x.url),
@@ -300,6 +265,14 @@ export default function SellInspectionScreen({ navigation, route }) {
     }
   };
 
+  const selectedMap = Object.fromEntries((groups || []).map((g) => [g.id, chosen(g)]).filter(([, o]) => o));
+  const cmp = compareMaps(customer);
+  const verified = normalizeCondition({
+    screeningAnswers: questions.filter((q) => answers[q.id]).map((q) => ({ questionId: q.id, question: q.question, answer: answers[q.id] })),
+    conditions: (groups || []).filter((g) => chosen(g)).map((g) => ({ groupCode: g.code, groupName: g.name, optionLabel: chosen(g).label })),
+    issues: pickedIssues,
+  });
+
   const footer = step === 1 ? <SellCta title="Save & Next" onPress={() => setStep(2)} disabled={!inspected} />
     : step === 2 ? <SellCta title="Save & Next" onPress={() => setStep(3)} disabled={!photosReady} />
       : <SellCta title="Submit Inspection" onPress={save} loading={saving} />;
@@ -311,32 +284,19 @@ export default function SellInspectionScreen({ navigation, route }) {
         <ScrollView contentContainerStyle={{ padding: 12, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
           {step === 1 ? (
             <>
-              {groups.map((g) => (
-                <Section key={g.id} title={g.name} Icon={groupIcon(g, shape)} open={!closed[g.id]} onToggle={() => setClosed((c) => ({ ...c, [g.id]: !c[g.id] }))}>
-                  {g.opts.map((o) => {
-                    const on = picks[g.id] === o.id;
-                    return (
-                      <Tile key={o.id} on={on} role="radio" label={o.label} onPress={() => setPicks((s) => ({ ...s, [g.id]: o.id }))}>
-                        <OptionArt group={g} label={o.label} on={on} shape={shape} />
-                      </Tile>
-                    );
-                  })}
-                </Section>
-              ))}
-              <Section title="Functional Issues" Icon={LayoutGrid} open={!closed.__issues} onToggle={() => setClosed((c) => ({ ...c, __issues: !c.__issues }))}>
-                {issues.map((it) => {
-                  const on = issueIds.includes(it.id);
-                  const Icon = getFunctionalIssueIcon(it.name);
-                  return (
-                    <Tile key={it.id} on={on} role="checkbox" label={it.name} onPress={() => setIssueIds((s) => (s.includes(it.id) ? s.filter((x) => x !== it.id) : [...s, it.id]))}>
-                      <View>
-                        <Icon size={26} color={on ? SK.teal : SK.navy} strokeWidth={1.7} />
-                        {!on ? <View style={{ position: 'absolute', right: -6, bottom: -3 }}><TriangleAlert size={12} color={SK.amber} fill={SK.amberSoft} strokeWidth={2.2} /></View> : null}
-                      </View>
-                    </Tile>
-                  );
-                })}
-              </Section>
+              {/* Same cards as the customer's Device Condition page; a pick that differs
+                  from the customer's submission is flagged. */}
+              <ScreeningSection questions={questions} answers={answers} compare={cmp.screening} onAnswer={(qid, opt) => setAnswers((x) => ({ ...x, [qid]: opt }))} />
+              <ConditionGroupsSection
+                groups={groups}
+                optsByGroup={optsMap}
+                selected={selectedMap}
+                device={{ categoryName: shape }}
+                compare={cmp.conditions}
+                onPick={(g, o) => setPicks((x) => { const n = { ...x }; if (o) n[g.id] = o.id; else delete n[g.id]; return n; })}
+              />
+              <FunctionalIssuesSection issues={issues} picked={issueIds} compare={cmp.issues}
+                onToggle={(iid) => setIssueIds((x) => (x.includes(iid) ? x.filter((y) => y !== iid) : [...x, iid]))} />
             </>
           ) : null}
 
@@ -391,23 +351,8 @@ export default function SellInspectionScreen({ navigation, route }) {
 
           {step === 3 ? (
             <>
-              <SellCard title="Condition">
-                {groups.map((g) => {
-                  const o = chosen(g);
-                  const clean = o && isClean(o.label);
-                  return (
-                    <View key={g.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 7, borderTopWidth: 1, borderTopColor: SK.line }}>
-                      <Text style={{ flex: 1, fontSize: rf(12.5), color: SK.muted }}>{g.name}</Text>
-                      <Text style={{ fontSize: rf(12.5), fontWeight: '800', color: clean ? SC.green : SC.amberInk }}>{o?.label || '—'}</Text>
-                    </View>
-                  );
-                })}
-              </SellCard>
-              <SellCard title={`Functional Issues (${pickedIssues.length})`}>
-                <Text style={{ fontSize: rf(12.5), color: pickedIssues.length ? SK.ink : SC.green, fontWeight: '700' }}>
-                  {pickedIssues.length ? pickedIssues.map((it) => it.name).join(', ') : 'No issues found'}
-                </Text>
-              </SellCard>
+              <DeviceConditionSummary data={verified} compareTo={customer} device={{ categoryName: shape }} />
+              {customer ? <DifferencesCard customer={customer} verified={verified} /> : null}
               <SellCard title={`Photos (${uploaded.length})`}>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {uploaded.map((x) => <Image key={x.key} source={{ uri: x.uri }} style={{ height: 56, width: 56, borderRadius: 10, backgroundColor: SK.tile }} />)}
